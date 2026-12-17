@@ -1,0 +1,10 @@
+{
+  "full_body": 1416.5909318000001,
+  "with_leg_disabled": {
+    "front_left": 252.45909020000005,
+    "front_right": 902.7981618,
+    "back_left": 1601.8683024,
+    "back_right": 1274.3100804
+  },
+  "relied_on_leg": "front_left"
+}

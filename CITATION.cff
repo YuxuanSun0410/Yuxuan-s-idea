@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite the accompanying technical report."
+title: "Lesion-and-Restore: Preliminary Evidence That Structured Temporary Leg Impairment During Pretraining Improves Later Learning of a New Task (SAC, MuJoCo Ant)"
+type: software
+authors:
+  - family-names: Sun
+    given-names: Yuxuan
+version: "0.1"
+repository-code: "https://github.com/YuxuanSun0410/Yuxuan-s-idea"
+license: MIT
+preferred-citation:
+  type: report
+  title: "Lesion-and-Restore: Preliminary Evidence That Structured Temporary Leg Impairment During Pretraining Improves Later Learning of a New Task (SAC, MuJoCo Ant)"
+  authors:
+    - family-names: Sun
+      given-names: Yuxuan
+  year: 2026
+  version: "0.1"
+  doi: "10.5281/zenodo.25309787"
+  url: "https://doi.org/10.5281/zenodo.25309787"

@@ -1,0 +1,8 @@
+{
+  "no_front_left": 100000,
+  "no_front_right": 100000,
+  "no_back_left": 100000,
+  "no_back_right": 100000,
+  "full_body": 600000,
+  "lesioned_fraction": 0.4
+}

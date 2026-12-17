@@ -1,54 +1,78 @@
-# Lesion-and-Restore Training: Does Temporary Body Loss Make Robots Learn Faster?
+# Lesion-and-Restore (v0.1)
 
-**Author:** Sun Yuxuan
-**Idea first recorded:** December 5, 2026
-**Status:** Idea and proposed experiment, not yet run
+Code and data for the preliminary technical report
+**"Lesion-and-Restore: Preliminary Evidence That Structured Temporary Leg Impairment During Pretraining Improves Later Learning of a New Task (SAC, MuJoCo Ant)"**
+by Sun Yuxuan (independent researcher), v0.1, December 2026. Not peer-reviewed.
 
-## The idea
+The question: if a robot's legs are disabled one at a time during pretraining and its full body is then restored, does it learn a new task faster than a robot pretrained with its full body throughout?
 
-1. Train a robot policy with its full body until it can do a task.
-2. Take away parts of the body: disable one limb, then a different one, one after another. Make it relearn the same task with what is left.
-3. Give the full body back.
-4. Test whether the robot now learns new tasks faster, or moves more robustly, than a robot trained only with its full body.
+In the ten primary seed pairs, lesion-and-restore pretraining raised the new-task learning-curve AUC by 26.9% over full-body pretraining (paired t-test p = 0.035). These are preliminary results from one robot, one transfer task and one algorithm; see the report for all comparisons, limitations and disclosures.
 
-The intuition: working through a "disabled" body may force the policy to find redundant, more general ways to move, so it relies less on any one limb. This is similar to Dropout in neural networks, applied to the body instead of to neurons.
+## Contents
 
-## 中文简述
+| Path | What it is |
+| --- | --- |
+| `technical_report.pdf` | The v0.1 report |
+| `train.py` | The training script that produced every run in the report (groups A, B, C, D, S, T). Kept byte-for-byte as run; its docstring still calls it `lesion.py`, its name during the study. |
+| `run_jobs.sh` | Runs several training jobs in parallel and reports any that fail |
+| `reproduce_report.py` | Regenerates the statistical tables and figures in Sections 5 and 6 of the report from `results/` |
+| `PREREG.txt` | The timestamped analysis plan written during the study (in Chinese; translated in Section 4 of the report) |
+| `results/` | One folder per run, `<group>_seed<N>` (66 runs) |
+| `figures/` | The three figures in the report |
+| `requirements-analysis.txt`, `requirements-training.txt` | Python packages for analysis and for training |
 
-先用完整的身体训练机器人完成任务，然后轮流"拿掉"某条腿或某只手，让它带着原来的经验，用残缺的身体重新学会同样的任务，最后再把完整身体还给它。要验证的问题是：经历过"残缺训练"之后，机器人学新任务会不会更快、动作会不会更稳。
+Each run folder holds:
 
-## Hypothesis
+- `finetune/evaluations.npz`: evaluation on the new task (walking backward) every 15,000 steps for 300,000 steps, 5 deterministic episodes each
+- `train_monitor/0.monitor.csv`: every pretraining episode (return, length); not present for group S, which has no pretraining
+- `lesion_steps.json`: how many pretraining steps were spent with each leg disabled
+- `leg_importance.json` (group T only): the leg-reliance measurement used to choose T's target leg
 
-Compared with the same total training steps using the full body only, lesion-and-restore training leads to:
+Trained model weights are not included.
 
-- faster learning of new tasks after the body is restored (sample efficiency)
-- more robustness to unexpected damage, pushes, or terrain changes
+## Reproduce the report's numbers
 
-## Related work (what is different here)
+Requires Python 3.12 or later.
 
-- **Dropout** randomly turns off neurons during training. This idea turns off body parts.
-- **Damage adaptation** (for example Cully et al., *Nature* 2015, "Robots that can adapt like animals") studies how a robot keeps moving after it is damaged. It does not test whether restoring the body afterwards improves learning.
-- **Morphology curricula** change the body step by step during training (for example from a child-sized body to an adult one). The body only becomes more complete; it is never taken apart and put back.
-- **Constraint-induced movement therapy** in human rehabilitation restricts the healthy limb to force use of the injured one. This idea runs in a different direction.
+```bash
+python -m pip install -r requirements-analysis.txt
+python reproduce_report.py            # prints Tables 1 and 2 and the Section 6 analysis
+python reproduce_report.py --figures  # also writes fig1-3 as PNG files in the current folder
+```
 
-As of this date, I have not found work that tests this exact full body → partial body → full body sequence as a way to improve later learning.
+All comparisons are paired by seed (paired t-test and Wilcoxon signed-rank test).
 
-## Proposed experiment
+## Rerun training
 
-- **Simulator:** MuJoCo with Gymnasium, `Ant` (4-legged robot)
-- **Algorithm:** PPO or SAC (for example from Stable-Baselines3)
-- **Group A (control):** full body for all N training steps
-- **Group B (lesion-and-restore):** full body → disable leg 1 → disable leg 2 → … → full body again, same total N steps
-- **Disabling a limb:** set its joint torques to zero, or lock its joints
-- **Evaluation after training:**
-  - learning speed on a new task (for example walking backwards, turning, carrying a load)
-  - performance when a random leg is suddenly disabled at test time
-  - performance on rough terrain or under random pushes
-- **Rigor:** at least 5 random seeds per group, identical step budgets, report means and confidence intervals
+Each run (1M pretraining steps, then 300k fine-tuning steps) took about 3.5 hours on a laptop CPU and up to about 9 hours on a shared cloud VM, one thread per run.
 
-## Next steps
+```bash
+python -m pip install -r requirements-training.txt
+python train.py --group B --seed 0 --out new_results
+# or several at once:
+./run_jobs.sh "A B" "0 1 2"
+```
 
-- [ ] Implement the limb-disabling wrapper for `Ant`
-- [ ] Run the baseline and lesion-and-restore groups
-- [ ] Do a fuller literature search before claiming novelty
-- [ ] Publish code, plots, and a short write-up (GitHub, arXiv)
+`run_jobs.sh` writes to `new_results/` so it never overwrites the released results. Runs in the report used Python 3.13.9 (laptop) and 3.12.3 (cloud); results may differ slightly across machines and library versions.
+
+## Groups
+
+| Group | Pretraining (1M steps) |
+| --- | --- |
+| A | Full body throughout (control) |
+| B | Full 400k, then each leg disabled in turn for 100k, then full 200k (lesion-and-restore) |
+| C | A random leg disabled in 40% of episodes, whole run (stopped after 4 seeds) |
+| D | Full 400k, a random leg disabled every episode for 400k, full 200k |
+| S | No pretraining; learns the new task from scratch |
+| T | Full 400k, the most relied-on leg disabled 300k, each other leg about 33k, full 200k |
+
+## How to cite
+
+Sun, Y. (2026). *Lesion-and-Restore: Preliminary evidence that structured temporary leg impairment during pretraining improves later learning of a new task.* Preliminary Technical Report v0.1. DOI: [10.5281/zenodo.25309787](https://doi.org/10.5281/zenodo.25309787).
+
+See also `CITATION.cff`.
+
+## License
+
+- Code (`train.py`, `run_jobs.sh`, `reproduce_report.py`): MIT License, see `LICENSE`.
+- Report, data and figures (`technical_report.pdf`, `results/`, `figures/`, `PREREG.txt`): Creative Commons Attribution 4.0 International (CC BY 4.0), see `LICENSE-DATA.md`.

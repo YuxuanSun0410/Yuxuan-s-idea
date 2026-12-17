@@ -1,0 +1,8 @@
+# Versions used for the runs in the v0.1 report
+stable-baselines3==2.9.2
+torch==2.15.0
+gymnasium[mujoco]==1.4.0
+mujoco==4.1.0
+numpy==2.5.5
+tqdm
+rich
