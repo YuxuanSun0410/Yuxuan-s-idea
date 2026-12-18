@@ -6,6 +6,7 @@ The following are licensed under the Creative Commons Attribution 4.0 Internatio
 
 - `technical_report.pdf`
 - everything in `results/`
+- everything in `results_sideways/`
 - everything in `figures/`
 - `PREREG.txt`
 

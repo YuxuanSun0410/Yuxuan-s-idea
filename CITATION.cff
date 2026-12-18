@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Sun
     given-names: Yuxuan
-version: "0.1"
+version: "0.2"
 repository-code: "https://github.com/YuxuanSun0410/Yuxuan-s-idea"
 license: MIT
 preferred-citation:
@@ -15,6 +15,6 @@ preferred-citation:
     - family-names: Sun
       given-names: Yuxuan
   year: 2026
-  version: "0.1"
-  doi: "10.5281/zenodo.25309787"
-  url: "https://doi.org/10.5281/zenodo.25309787"
+  version: "0.2"
+  doi: "10.5281/zenodo.25364445"
+  url: "https://doi.org/10.5281/zenodo.25364445"

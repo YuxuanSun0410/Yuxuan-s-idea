@@ -3,7 +3,8 @@ Preliminary Technical Report v0.1 from the raw result files.
 
 Usage (from the project folder that contains results/):
     python reproduce_report.py              # prints all tables
-    python reproduce_report.py --figures    # also saves fig1-3 as PNG
+    python reproduce_report.py --figures    # also saves the figures as PNG
+    (sideways-walking results are read from results_sideways/ when it exists)
 
 Inputs, per run, under results/<GROUP>_seed<N>/:
     finetune/evaluations.npz       (Stable-Baselines3 EvalCallback output)
@@ -16,6 +17,8 @@ unpaired Welch tests, this script uses paired t-tests and Wilcoxon tests.
 import argparse
 import csv
 import json
+
+from pathlib import Path
 
 import numpy as np
 from scipy import stats
@@ -118,7 +121,8 @@ def table1(runs):
             label = f"{g1} vs {g2}, seeds {seeds[0]}–{seeds[-1]}"
             diff = f"{fmt_signed(r['mean'])} ({r['pct']:+.1f}%)".replace("-", "−")
             ci = f"[{fmt_signed(r['ci'][0])}, {fmt_signed(r['ci'][1])}]"
-            print(f"{label:<20}{role:<33}{'AUC' if metric == 'auc' else 'Final':<7}"
+            shown = "Primary pairs, secondary metric" if role == "Primary" and metric == "final" else role
+            print(f"{label:<20}{shown:<33}{'AUC' if metric == 'auc' else 'Final':<7}"
                   f"{r['n']:>6}{r['wins']:>6}{diff:>18}{ci:>18}{fmt_dz(r['dz']):>7}"
                   f"{r['t_p']:>8.3f}{r['w_p']:>8.3f}")
 
@@ -151,7 +155,7 @@ def table2(runs):
 # ---------- Section 6 ----------
 
 def section6(runs):
-    print("\nSection 6. Exploratory analysis of T (seeds 6–15)")
+    print("\nSection 7. Exploratory analysis of T (seeds 6–15)")
     rows = []
     for s in SEEDS["T"]:
         ends, ret = load_monitor("T", s)
@@ -180,9 +184,79 @@ def section6(runs):
     return rows
 
 
+# ---------- Section 6: second new task, walking sideways (v0.2) ----------
+
+SIDE_SEEDS = {"A": range(16), "B": range(16), "S": range(10)}
+
+
+def load_sideways(root):
+    side = {}
+    for g, seeds in SIDE_SEEDS.items():
+        for s in seeds:
+            z = np.load(f"{root}/{g}_seed{s}/finetune/evaluations.npz")
+            t, r = z["timesteps"], z["results"]
+            assert np.array_equal(t, np.arange(15_000, 300_001, 15_000)), (g, s)
+            assert r.shape == (20, 5) and np.isfinite(r).all(), (g, s)
+            c = r.mean(axis=1)
+            side[(g, s)] = {"t": t, "curve": c, "auc": c.mean(), "final": c[-3:].mean()}
+    return side
+
+
+def steps_to(curve, threshold=1500):
+    """First evaluation step (thousands) at which the return reaches threshold; None if never."""
+    hit = np.nonzero(curve >= threshold)[0]
+    return None if len(hit) == 0 else 15 * (hit[0] + 1)
+
+
+def section_sideways(runs, side):
+    print("\nSection 6. Walking sideways (+y), preregistered primary test: B vs A, seeds 0–15, AUC")
+    print(f"{'Comparison':<20}{'Metric':<18}{'Pairs':>6}{'Wins':>6}{'Mean diff':>18}"
+          f"{'95% CI':>18}{'d_z':>7}{'t p':>8}{'Wilc p':>8}")
+    windows = [("AUC", lambda c: c.mean()), ("Final", lambda c: c[-3:].mean()),
+               ("Early (15–105k)", lambda c: c[:7].mean()), ("Late (210–300k)", lambda c: c[-7:].mean())]
+    for g1, g2, seeds in [("B", "A", range(16)), ("B", "S", range(10)), ("A", "S", range(10))]:
+        for name, f in windows:
+            x = [f(side[(g1, s)]["curve"]) for s in seeds]
+            y = [f(side[(g2, s)]["curve"]) for s in seeds]
+            r = paired(x, y)
+            diff = f"{fmt_signed(r['mean'])} ({r['pct']:+.1f}%)".replace("-", "−")
+            ci = f"[{fmt_signed(r['ci'][0])}, {fmt_signed(r['ci'][1])}]"
+            print(f"{g1 + ' vs ' + g2 + ', seeds ' + str(seeds[0]) + '–' + str(seeds[-1]):<20}{name:<18}"
+                  f"{r['n']:>6}{r['wins']:>6}{diff:>18}{ci:>18}{fmt_dz(r['dz']):>7}"
+                  f"{r['t_p']:>8.3f}{r['w_p']:>8.3f}")
+    b = np.array([side[("B", s)]["auc"] for s in range(16)])
+    a = np.array([side[("A", s)]["auc"] for s in range(16)])
+    w = int((b > a).sum())
+    print(f"sign test on wins ({w}/16): p = {stats.binomtest(w, 16).pvalue:.4f}")
+    for task, data, seeds in [("backward", runs, SIDE_SEEDS), ("sideways", side, SIDE_SEEDS)]:
+        parts = []
+        for g, ss in seeds.items():
+            st = [steps_to(data[(g, s)]["curve"]) for s in ss]
+            reached = [v for v in st if v is not None]
+            filled = [v if v is not None else 315 for v in st]  # not reached = beyond 300k
+            parts.append(f"{g}: median {np.median(filled):.0f}k, reached {len(reached)}/{len(st)}")
+        print(f"steps to a return of 1500 ({task}): " + "; ".join(parts))
+    gb = np.array([runs[("B", s)]["auc"] - runs[("A", s)]["auc"] for s in range(16)])
+    gs = b - a
+    pr, pp = stats.pearsonr(gb, gs)
+    ar, ap = stats.pearsonr([runs[("A", s)]["auc"] for s in range(16)], a)
+    print(f"per-seed B−A gain, backward vs sideways: Pearson r = {pr:.2f} (p = {pp:.2f}); "
+          f"seeds gaining in both tasks: {int(((gb > 0) & (gs > 0)).sum())}/16")
+    print(f"A's AUC, backward vs sideways: Pearson r = {ar:.2f} (p = {ap:.3f})")
+    first = {g: np.mean([side[(g, s)]["curve"][0] for s in range(10)]) for g in "ABS"}
+    print("first evaluation point (15k), mean over seeds 0–9: "
+          + ", ".join(f"{g} {v:.0f}" for g, v in first.items()))
+    print("\nTable 4. Per-seed results, walking sideways (AUC / final; — = not run)")
+    print("seed  " + "".join(f"{g:>14}" for g in "ABS"))
+    for s in range(16):
+        cells = [f"{side[(g, s)]['auc']:.0f} / {side[(g, s)]['final']:.0f}" if (g, s) in side else "—"
+                 for g in "ABS"]
+        print(f"{s:<6}" + "".join(f"{c:>14}" for c in cells))
+
+
 # ---------- figures ----------
 
-def figures(runs, t_rows):
+def figures(runs, t_rows, side=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -233,7 +307,7 @@ def figures(runs, t_rows):
     fig.savefig("fig2_paired_differences.png", dpi=200)
     plt.close(fig)
 
-    # Figure 3: T recovery at end of lesion phase vs gain over A
+    # Figure 4: T recovery at end of lesion phase vs gain over A
     fig, ax = plt.subplots(figsize=(4.6, 3.6))
     rec = np.array([r[2] for r in t_rows]) * 100
     gain = np.array([r[1] for r in t_rows])
@@ -252,16 +326,48 @@ def figures(runs, t_rows):
     ax.set_title(f"Seeds 6–15; r = {pr:.2f}, p = {pp:.3f} (exploratory)".replace("-", "−"),
                  fontsize=8, loc="left", color="#555555")
     fig.tight_layout()
-    fig.savefig("fig3_t_recovery_vs_gain.png", dpi=200)
+    fig.savefig("fig4_t_recovery_vs_gain.png", dpi=200)
     plt.close(fig)
-    print("\nSaved fig1_finetune_curves.png, fig2_paired_differences.png, "
-          "fig3_t_recovery_vs_gain.png")
+    saved = ["fig1_finetune_curves.png", "fig2_paired_differences.png",
+             "fig4_t_recovery_vs_gain.png"]
+
+    if side is not None:
+        # Figure 3: walking sideways, mean curves (seeds 0-9) and per-seed differences (0-15)
+        fig, (ax, bx) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [1.15, 1]})
+        for g in ["S", "A", "B"]:
+            t = side[(g, 0)]["t"] / 1000
+            ys = np.array([side[(g, s)]["curve"] for s in range(10)])
+            m, se = ys.mean(0), ys.std(0, ddof=1) / np.sqrt(len(ys))
+            ax.plot(t, m, color=colors[g], lw=2.2 if g in "AB" else 1.3,
+                    ls="--" if g == "S" else "-", label=names[g])
+            if g in "AB":
+                ax.fill_between(t, m - se, m + se, color=colors[g], alpha=0.15, lw=0)
+        ax.set_xlabel("Fine-tuning steps on walking sideways (thousands)")
+        ax.set_ylabel("Evaluation return (sideways walking)")
+        ax.set_title("Mean over seeds 0–9; band = ±1 s.e. (A, B)", fontsize=8, loc="left", color="#555555")
+        ax.legend(frameon=False, fontsize=8, loc="upper left")
+        d = np.array([side[("B", s)]["auc"] - side[("A", s)]["auc"] for s in range(16)])
+        bx.bar(np.arange(16), d, color="#DD8452", width=0.7)
+        bx.axhline(0, color="#333333", lw=0.8)
+        bx.axhline(d.mean(), color="#A0522D", lw=1.2, ls=":")
+        bx.set_xticks(np.arange(16))
+        bx.set_xlabel("Seed")
+        bx.set_ylabel("AUC difference, B − A")
+        bx.set_title(f"B beat A in {int((d > 0).sum())} of 16 pairs (dotted line: mean +{d.mean():.0f})",
+                     fontsize=8, loc="left", color="#555555")
+        fig.tight_layout()
+        fig.savefig("fig3_sideways.png", dpi=200)
+        plt.close(fig)
+        saved.append("fig3_sideways.png")
+    print("\nSaved " + ", ".join(sorted(saved)))
 
 
 def main():
     global RESULTS
     p = argparse.ArgumentParser()
     p.add_argument("--results", default="results")
+    p.add_argument("--sideways", default="results_sideways",
+                   help="folder with the sideways-walking runs (skipped if missing)")
     p.add_argument("--figures", action="store_true")
     args = p.parse_args()
     RESULTS = args.results
@@ -272,9 +378,15 @@ def main():
     table1(runs)
     robustness(runs)
     table2(runs)
+    side = None
+    if Path(args.sideways).is_dir():
+        side = load_sideways(args.sideways)
+        section_sideways(runs, side)
+    else:
+        print(f"\n(no {args.sideways}/ folder: skipping the sideways-walking analysis)")
     t_rows = section6(runs)
     if args.figures:
-        figures(runs, t_rows)
+        figures(runs, t_rows, side)
 
 
 if __name__ == "__main__":
